@@ -665,40 +665,7 @@ With the default configuration and seed 42, you should obtain:
 | AUC | 99.12% | ±0.2% |
 | ECE | 0.0187 | ±0.002 |
 
----
 
-## Citation
-
-If you find this work useful for your research, please cite our paper:
-
-```bibtex
-@article{ethau2025,
-  author    = {Kombou, Victor and Xia, Qi and Gao, Jianbin and Xia, Hu and 
-               Befoum, Stephane Richard and Eyezo'o, Benjamin Fabien and 
-               Jonathan, Anto Leoba and Leaticia, Kuiche Sop Brinda},
-  title     = {{ETHAU}: Uncertainty-Aware Dual-Perspective Graph Neural Networks 
-               for Ethereum Account De-Anonymization},
-  journal   = {IEEE Transactions on Information Forensics and Security},
-  year      = {2025},
-  volume    = {},
-  number    = {},
-  pages     = {},
-  doi       = {},
-  note      = {Submitted}
-}
-```
-
----
-
-## Acknowledgments
-
-This work was supported by:
-- National Natural Science Foundation of China (No. U22B2029)
-- Open Research Fund of The State Key Laboratory of Blockchain and Data Security, Zhejiang University
-
-We thank the XBlock team for providing the blockchain analytics platform and the Etherscan team for the account labeling infrastructure.
-
----
 
 ## License
 
@@ -744,8 +711,6 @@ For questions, issues, or collaboration inquiries:
 - School of Computer Science and Engineering (School of Cyber Security)
 - University of Electronic Science and Technology of China (UESTC)
 - Chengdu, 611731, China
-
-**Issue Tracker:** [GitHub Issues](https://github.com/[your-username]/ETHAU/issues)
 
 ---
 
