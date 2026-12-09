@@ -281,36 +281,8 @@ The protocol makes sure that no account informs more than one decision and that 
 - **Scope.** Results concern the four classes, the labelling sources and the sampling period of the public benchmark, in its static view. The static files carry no per-transaction timestamps, so a temporal view is left to future work on releasable data.
 - **Guarantee.** Learn-then-Test assumes that future accounts are exchangeable with the threshold accounts. Under drift or adversarial adaptation, re-certify the threshold on recent, analyst-verified accounts and monitor the realised error rate of accepted labels.
 - **Use.** A behavioural label is evidence for an analyst to verify, never a conclusion about a person. Log each automatic decision with the model version, the configuration hash, and the calibration and threshold data behind it.
-
-## Citation
-
-If you use this code or the evaluation protocol, please cite the paper (bibliographic details will be updated on publication) and the benchmark it builds on:
-
-```bibtex
-@article{victor2026ethau,
-  author  = {Kombou Victor and Qi Xia and Jianbin Gao and Hu Xia and Stephane Richard Befoum
-             and Eyezo'o Benjamin Fabien and Anto Leoba Jonathan and Kuiche Sop Brinda Leaticia},
-  title   = {{ETHAU}: Uncertainty-Aware Graph Neural Networks with Risk-Controlled Triage
-             for {E}thereum Account De-Anonymization},
-  journal = {IEEE Transactions on Information Forensics and Security},
-  note    = {Manuscript T-IFS-24848-2025, under review},
-  year    = {2026}
-}
-
-@inproceedings{miao2025dbg4eth,
-  author    = {S. Miao and others},
-  title     = {Know Your Account: Double Graph Inference-Based Account De-Anonymization on {E}thereum},
-  booktitle = {Proc. IEEE 41st Int. Conf. Data Eng. (ICDE)},
-  pages     = {1305--1318},
-  year      = {2025},
-  doi       = {10.1109/ICDE65448.2025.00102}
-}
 ```
 
 ## Acknowledgments
 
-This work was supported by the National Natural Science Foundation of China (No. U22B2029) and the Open Research Fund of the State Key Laboratory of Blockchain and Data Security, Zhejiang University. We thank the authors of DBG4ETH for releasing their benchmark.
-
-## Contact
-
-For questions about the paper or the code, please open an issue or contact the corresponding author, Prof. Jianbin Gao (gaojb@uestc.edu.cn), University of Electronic Science and Technology of China.
+This work was supported  by the National Natural Science Foundation of China (No. U22B2029) , the Open Research Fund of The State Key Laboratory of Blockchain and Data Security, Zhejiang University. This work is also supported by Center for HPC, University of Electronic Science and Technology of China.
