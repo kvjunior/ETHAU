@@ -1,0 +1,30 @@
+# One deterministic member of the deep ensemble (Lakshminarayanan et al., NeurIPS 2017):
+# the ETHAU encoder with a linear head. Train with seeds 0-4, then combine with
+#   python -m ethau.ensemble --runs <out> --seeds 0 1 2 3 4 --out <ensemble out>
+experiment: ensemble_member
+model:
+  conv: gatv2
+  hidden_dim: 64
+  n_layers: 2
+  heads: 4
+  readout: target+mean
+  use_edge_features: true
+  p_hidden: 0.2
+  p_edge: 0.1
+  p_attention: 0.1
+  head: linear
+  prior_pi: 0.5
+  prior_sigma1: 1.0
+  prior_sigma2: 0.1
+train:
+  max_epochs: 200
+  patience: 30
+  batch_size: 64
+  learning_rate: 0.001
+  weight_decay: 0.0005
+  grad_clip: 1.0
+  class_weighting: balanced
+  kl_weight: 1.0
+mc:
+  n_passes: 30
+  sources: []

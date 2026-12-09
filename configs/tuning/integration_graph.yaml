@@ -1,0 +1,6 @@
+# Two-trial search space used only by configs/experiments_integration.yaml.
+kind: graph
+n_trials: 2
+seed: 0
+space:
+  model.hidden_dim: [16]

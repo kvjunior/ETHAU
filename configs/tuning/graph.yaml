@@ -1,0 +1,10 @@
+# Search space shared by every graph model (ETHAU, its ablations, MLPs, GCN, SAGE, GAT,
+# ensemble members). Same number of trials for every model; selection on validation macro-F1.
+kind: graph
+n_trials: 12
+seed: 0
+space:
+  model.hidden_dim: [32, 64, 128]
+  model.p_hidden: [0.1, 0.2, 0.3]
+  train.learning_rate: [0.0003, 0.001, 0.003]
+  train.weight_decay: [0.0, 0.0005]

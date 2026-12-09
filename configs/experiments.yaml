@@ -1,0 +1,84 @@
+# Every experiment of the revised paper. Run with:
+#   python -m ethau.pipeline --manifest configs/experiments.yaml --jobs <parallel tasks>
+# Paths are relative to the repository root. All outputs go below `root`.
+root: results
+
+data:
+  dbg4eth_root: external/DBG4ETH-main   # git clone https://github.com/msy0513/DBG4ETH-main
+  seed: 0
+  n_folds: 5
+
+protocols: [grouped, random]   # grouped = leakage-controlled (primary); random = comparable to prior work
+repeats: [0, 1, 2, 3, 4]       # five cross-fitting repetitions
+seeds: [0, 1, 2]               # model seeds per repetition
+
+# Same tuning budget for every model; selection on validation accounts of repetition 0 only.
+tuning:
+  enabled: true
+  protocol: grouped
+  repeat: 0
+  graph_space: configs/tuning/graph.yaml
+  tabular_space: configs/tuning/tabular.yaml
+
+models:
+  ethau_static: configs/ethau_static.yaml
+  ethau_no_bayes: configs/ablation/ethau_no_bayes.yaml
+  ethau_no_edge_features: configs/ablation/ethau_no_edge_features.yaml
+  ethau_target_readout: configs/ablation/ethau_target_readout.yaml
+  mlp_mcdropout: configs/baselines/mlp_mcdropout.yaml
+  mlp_subgraph_mean: configs/baselines/mlp_subgraph_mean.yaml
+  gcn: configs/baselines/gcn.yaml
+  sage: configs/baselines/sage.yaml
+  gat: configs/baselines/gat.yaml
+  gat_mcdropout: configs/baselines/gat_mcdropout.yaml
+  ensemble_member: configs/baselines/ensemble_member.yaml
+  gbdt_target: configs/baselines/gbdt_target.yaml
+  gbdt_neighbours: configs/baselines/gbdt_neighbours.yaml
+reference: ethau_static        # significance tests compare every model with this one
+
+ensembles:
+  deep_ensemble: {member: ensemble_member, seeds: [0, 1, 2, 3, 4]}
+
+# Reviewer 1, comment 2.1: which source of randomness carries the epistemic signal.
+mc_ablation: {model: ethau_static, protocol: grouped, repeat: 0, seed: 0, n_passes: 30}
+
+# Reviewer 1, comment 2.2.
+calibration:
+  models: [ethau_static, gat, gat_mcdropout, deep_ensemble, mlp_mcdropout, gbdt_neighbours]
+  protocol: grouped
+  repeat: 0
+  fractions: [0.25, 0.5, 1.0]
+
+# Reviewer 2, comments 2 and 3.
+risk:
+  models: [ethau_static, gat_mcdropout, deep_ensemble, gbdt_neighbours, mlp_mcdropout]
+  protocol: grouped
+  repeat: 0
+  calibration: [none, temperature, ensemble_learned]
+  costs: [symmetric, missed_phish-hack_x5, missed_phish-hack_x10]
+  alphas: [0.05, 0.1]
+  review_cost: 0.2
+  delta: 0.1
+  budget: 0.3
+
+# Reviewer 2, comment 1.
+interventions:
+  model: ethau_static
+  protocol: grouped
+  repeat: 0
+  seed: 0
+  label_noise: [0.0, 0.1, 0.2, 0.3, 0.4]
+  train_size: [0.1, 0.25, 0.5, 1.0]
+  loco: [exchange, ico-wallet, mining, phish-hack]
+  feature_noise: [0.0, 0.5, 1.0, 2.0]
+  edge_drop: [0.0, 0.25, 0.5, 0.75]
+  neighbour_shuffle: [0.0, 0.25, 0.5, 0.75]
+
+# Reviewer 1, comment 2.4 (tasks run one at a time; use an otherwise idle machine).
+latency:
+  models: [ethau_static, gat, mlp_mcdropout]
+  protocol: grouped
+  passes: [1, 5, 10, 30]
+  n_accounts: 200
+
+overrides: {}

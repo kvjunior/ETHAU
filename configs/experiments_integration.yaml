@@ -1,0 +1,70 @@
+# End-to-end integration check: every step of the pipeline and every experiment
+# whose numbers the paper cites, at a size that runs on a laptop CPU in about
+# half an hour. NOT for reporting. After the run, build the paper against it:
+#   python -m ethau.pipeline --manifest configs/experiments_integration.yaml --jobs 2
+#   make -C paper RESULTS=../results_integration/report && make -C paper check
+root: results_integration
+
+data:
+  dbg4eth_root: external/DBG4ETH-main
+  seed: 0
+  n_folds: 3
+
+protocols: [grouped, random]
+repeats: [0, 1]
+seeds: [0]
+
+tuning:
+  enabled: true
+  protocol: grouped
+  repeat: 0
+  graph_space: configs/tuning/integration_graph.yaml
+  tabular_space: configs/tuning/integration_tabular.yaml
+
+models:
+  ethau_static: configs/ethau_static.yaml
+  ethau_no_bayes: configs/ablation/ethau_no_bayes.yaml
+  ethau_no_edge_features: configs/ablation/ethau_no_edge_features.yaml
+  ethau_target_readout: configs/ablation/ethau_target_readout.yaml
+  mlp_mcdropout: configs/baselines/mlp_mcdropout.yaml
+  gat: configs/baselines/gat.yaml
+  ensemble_member: configs/baselines/ensemble_member.yaml
+  gbdt_target: configs/baselines/gbdt_target.yaml
+  gbdt_neighbours: configs/baselines/gbdt_neighbours.yaml
+reference: ethau_static
+
+ensembles:
+  deep_ensemble: {member: ensemble_member, seeds: [0, 1]}
+
+mc_ablation: {model: ethau_static, protocol: grouped, repeat: 0, seed: 0, n_passes: 5}
+
+calibration:
+  models: [ethau_static, gbdt_neighbours]
+  fractions: [0.25, 1.0]
+
+risk:
+  models: [ethau_static, gbdt_neighbours]
+  calibration: [temperature]
+  costs: [symmetric, missed_phish-hack_x10]
+  alphas: [0.05, 0.1]
+  review_cost: 0.2
+  delta: 0.1
+  budget: 0.3
+
+interventions:
+  model: ethau_static
+  label_noise: [0.0, 0.3]
+  train_size: [0.25, 1.0]
+  loco: [exchange, ico-wallet, mining, phish-hack]
+  feature_noise: [0.0, 1.0]
+  edge_drop: [0.0, 0.75]
+  neighbour_shuffle: [0.0, 0.75]
+
+latency:
+  models: [ethau_static]
+  passes: [1, 30]
+  n_accounts: 30
+
+overrides:
+  graph: {model.hidden_dim: 32, train.max_epochs: 3, train.patience: 3, mc.n_passes: 5}
+  tabular: {max_iter: 60}

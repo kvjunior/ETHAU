@@ -1,0 +1,10 @@
+# Gradient-boosted trees on the account's own features only.
+# Run with: python -m ethau.baselines.tabular --config <this file> ...
+experiment: gbdt_target
+features: target
+learning_rate: 0.05
+max_iter: 500
+max_leaf_nodes: 31
+min_samples_leaf: 20
+l2_regularization: 0.0
+class_weighting: balanced

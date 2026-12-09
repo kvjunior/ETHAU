@@ -1,0 +1,32 @@
+# ETHAU, static-graph model with all four sources of inference-time randomness.
+# Every key is optional; omitted keys take the defaults documented in ethau/config.py.
+experiment: ethau_static
+
+model:
+  conv: gatv2
+  hidden_dim: 64
+  n_layers: 2
+  heads: 4
+  readout: target+mean
+  use_edge_features: true
+  p_hidden: 0.2
+  p_edge: 0.1
+  p_attention: 0.1
+  head: bayes
+  prior_pi: 0.5
+  prior_sigma1: 1.0
+  prior_sigma2: 0.1
+
+train:
+  max_epochs: 200
+  patience: 30
+  batch_size: 64
+  learning_rate: 0.001
+  weight_decay: 0.0005
+  grad_clip: 1.0
+  class_weighting: balanced
+  kl_weight: 1.0
+
+mc:
+  n_passes: 30
+  sources: [hidden, edge, attention, weights]

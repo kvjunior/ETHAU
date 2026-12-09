@@ -1,0 +1,10 @@
+# Gradient-boosted trees on own features plus first-hop aggregates and incident-edge sums.
+# Run with: python -m ethau.baselines.tabular --config <this file> ...
+experiment: gbdt_neighbours
+features: target+neighbours
+learning_rate: 0.05
+max_iter: 500
+max_leaf_nodes: 31
+min_samples_leaf: 20
+l2_regularization: 0.0
+class_weighting: balanced

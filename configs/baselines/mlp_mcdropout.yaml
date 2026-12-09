@@ -1,0 +1,30 @@
+# MLP on the target account's own features (no message passing), with MC dropout.
+# Reviewer 1, comment 2.3: isolates the value of the graph.
+experiment: mlp_mcdropout
+model:
+  conv: gatv2
+  hidden_dim: 64
+  n_layers: 0
+  heads: 4
+  readout: target
+  use_edge_features: true
+  p_hidden: 0.2
+  p_edge: 0.0
+  p_attention: 0.0
+  head: linear
+  prior_pi: 0.5
+  prior_sigma1: 1.0
+  prior_sigma2: 0.1
+train:
+  max_epochs: 200
+  patience: 30
+  batch_size: 64
+  learning_rate: 0.001
+  weight_decay: 0.0005
+  grad_clip: 1.0
+  class_weighting: balanced
+  kl_weight: 1.0
+mc:
+  n_passes: 30
+  sources:
+  - hidden

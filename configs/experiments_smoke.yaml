@@ -1,0 +1,53 @@
+# Minutes-long end-to-end check of the whole pipeline on the real public data:
+# one repetition, one seed, few epochs, no tuning. NOT for reporting.
+#   python -m ethau.pipeline --manifest configs/experiments_smoke.yaml --root results_smoke --jobs 2
+root: results_smoke
+
+data:
+  dbg4eth_root: external/DBG4ETH-main
+  seed: 0
+  n_folds: 5
+
+protocols: [grouped]
+repeats: [0]
+seeds: [0]
+
+tuning: {enabled: false}
+
+models:
+  ethau_static: configs/ethau_static.yaml
+  mlp_mcdropout: configs/baselines/mlp_mcdropout.yaml
+  gat: configs/baselines/gat.yaml
+  ensemble_member: configs/baselines/ensemble_member.yaml
+  gbdt_neighbours: configs/baselines/gbdt_neighbours.yaml
+reference: ethau_static
+
+ensembles:
+  deep_ensemble: {member: ensemble_member, seeds: [0, 1]}
+
+mc_ablation: {model: ethau_static, protocol: grouped, repeat: 0, seed: 0, n_passes: 10}
+
+calibration:
+  models: [ethau_static, deep_ensemble, gbdt_neighbours]
+  fractions: [0.5, 1.0]
+
+risk:
+  models: [ethau_static, gbdt_neighbours]
+  calibration: [temperature]
+  costs: [symmetric, missed_phish-hack_x10]
+  alphas: [0.1]
+
+interventions:
+  model: ethau_static
+  label_noise: [0.0, 0.3]
+  feature_noise: [0.0, 1.0]
+  edge_drop: [0.0, 0.5]
+
+latency:
+  models: [ethau_static]
+  passes: [1, 10]
+  n_accounts: 30
+
+overrides:
+  graph: {train.max_epochs: 8, train.patience: 4, mc.n_passes: 10}
+  tabular: {max_iter: 100}
