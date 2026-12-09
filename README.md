@@ -25,8 +25,6 @@ The repository implements the four technical contributions of the paper.
 | **Tested uncertainty decomposition** | Total, aleatoric and epistemic uncertainty (entropy, expected entropy, mutual information), evaluated by six interventions with directions fixed in advance and a withheld-class study | `ethau.uncertainty`, `ethau.interventions` |
 | **Risk-controlled triage** | Cost-sensitive Bayes labels and a Learn-then-Test threshold that guarantees `P(error rate among accepted ≤ α) ≥ 1 − δ` | `ethau.selective`, `ethau.calibration` |
 
-Every number, table and figure in the paper is produced from stored predictions by one manifest-driven pipeline (`python -m ethau.pipeline`). No result is typed in by hand.
-
 ## Method at a Glance
 
 For an account `v` with two-hop subgraph `𝒢_v = (𝒱_v, ℰ_v, X_v, E_v)` (node set, edge set, node-feature matrix, edge-feature matrix), ETHAU runs `S` stochastic forward passes and averages them:
@@ -240,8 +238,6 @@ results/
 python -m ethau.train --dataset results/data/dataset.npz --splits results/data/splits_grouped.json \
     --split kfold_r0_f0 --config configs/ethau_static.yaml --seed 0 --out results/runs/ethau_static/grouped
 
-# test metrics from stored predictions
-python -m ethau.evaluate --predictions <predictions files> --out metrics.json
 
 # a test-time intervention on trained runs
 python -m ethau.interventions perturb --kind edge_drop --levels 0 0.25 0.5 0.75 \
@@ -274,7 +270,7 @@ The protocol makes sure that no account informs more than one decision and that 
 - **Grouped splits (primary).** 489 of the 2,433 labelled accounts appear inside another labelled account's subgraph. Accounts linked in this way form 1,986 groups that never cross roles, which reduces test exposure from 20.9% (random splits) to 0.0%. Random splits are reported only for comparison with prior work.
 - **Threshold selection.** The candidate grid (quantiles of `calib` scores at coverage 0.05, 0.10, …, 1) and the start of the fixed-sequence test are set on `calib`. Learn-then-Test runs on `thresh`, and the selected threshold is applied once to `test`.
 - **Equal tuning budget.** Every model receives twelve trials from a shared search space, and the reference configuration is always one of them.
-- **Integrity.** Every split and test set carries a SHA-256 fingerprint, and every stored prediction is checked against its split before use. Seeds are derived by hashing the base seed with the purpose of each random draw, and deterministic algorithms are enforced.
+- **Integrity.** Every split and test set carries a SHA-256 fingerprint. Seeds are derived by hashing the base seed with the purpose of each random draw, and deterministic algorithms are enforced.
 
 ## Scope and Responsible Use
 
