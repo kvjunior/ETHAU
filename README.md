@@ -1,719 +1,316 @@
-# ETHAU: Uncertainty-Aware Dual-Perspective Graph Neural Networks for Ethereum Account De-Anonymization
+<div align="center">
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
-[![PyG 2.3+](https://img.shields.io/badge/PyG-2.3+-3C2179.svg)](https://pytorch-geometric.readthedocs.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![IEEE TIFS](https://img.shields.io/badge/IEEE-TIFS-blue.svg)](https://ieeexplore.ieee.org/xpl/RecentIssue.jsp?punumber=10206)
+# ETHAU
 
-Official implementation of **"ETHAU: Uncertainty-Aware Dual-Perspective Graph Neural Networks for Ethereum Account De-Anonymization"** submitted to IEEE Transactions on Information Forensics and Security (TIFS).
+### Uncertainty-Aware Graph Neural Networks with Risk-Controlled Triage for Ethereum Account De-Anonymization
 
----
+Code, configurations and experiment pipeline for the revised manuscript **T-IFS-24848-2025**, submitted to *IEEE Transactions on Information Forensics and Security*.
 
-## Table of Contents
+[Overview](#overview) · [Results](#main-results) · [Installation](#installation) · [Data](#data) · [Reproduction](#reproducing-the-paper) · [Protocol](#evaluation-protocol) · [Citation](#citation)
 
-- [Abstract](#abstract)
-- [Key Contributions](#key-contributions)
-- [Framework Architecture](#framework-architecture)
-- [Installation](#installation)
-- [Dataset](#dataset)
-- [Usage](#usage)
-  - [Training](#training)
-  - [Evaluation](#evaluation)
-  - [Inference](#inference)
-- [Project Structure](#project-structure)
-- [Experimental Results](#experimental-results)
-- [Configuration](#configuration)
-- [Reproducibility](#reproducibility)
-- [Citation](#citation)
-- [Acknowledgments](#acknowledgments)
-- [License](#license)
-- [Contact](#contact)
+</div>
 
 ---
 
-## Abstract
+## Overview
 
-Cryptocurrency fraud caused $502 million in losses during Q1 2024, underscoring the critical need for reliable account de-anonymization in blockchain forensics. Existing graph-based methods achieve reasonable accuracy but lack principled uncertainty quantification, precluding deployment in high-stakes regulatory applications where prediction confidence determines operational decisions.
+ETHAU labels Ethereum accounts (exchange, ICO wallet, mining, phish-hack) from their two-hop transaction subgraphs. Each label comes with a calibrated probability and an uncertainty estimate. A referral rule then decides which accounts can be labelled automatically and which go to an analyst, with a certified bound on the error rate among the accounts it labels automatically.
 
-This repository presents **ETHAU**, a dual-perspective framework integrating static topological analysis with temporal behavioral modeling for uncertainty-aware Ethereum account classification. The framework introduces three contributions:
+The repository implements the four technical contributions of the paper.
 
-1. **Bayesian graph neural networks** with scale-mixture priors that decompose predictive uncertainty into aleatoric and epistemic components
-2. **Bidirectional cross-attention fusion** capturing complementary information across structural and temporal perspectives
-3. **Adaptive calibration ensemble** combining six methods for reliable probability estimation
+| Contribution | What it provides | Code |
+|---|---|---|
+| **Leakage-controlled evaluation protocol** | Five disjoint account roles (train, val, calib, thresh, test) and grouped splits that keep accounts with shared subgraph content in the same role | `ethau.data.splits`, `ethau.data.leakage` |
+| **Stochastic graph encoder with switchable randomness** | Hidden dropout, DropEdge, attention dropout and a Bayesian head, each switchable at inference on fixed weights | `ethau.models`, `ethau.reinfer` |
+| **Tested uncertainty decomposition** | Total, aleatoric and epistemic uncertainty (entropy, expected entropy, mutual information), evaluated by six interventions with directions fixed in advance and a withheld-class study | `ethau.uncertainty`, `ethau.interventions` |
+| **Risk-controlled triage** | Cost-sensitive Bayes labels and a Learn-then-Test threshold that guarantees `P(error rate among accepted ≤ α) ≥ 1 − δ` | `ethau.selective`, `ethau.calibration` |
 
-Evaluation on 2,643 labeled accounts spanning six behavioral categories demonstrates **95.73% macro F1-score** with statistically significant improvement over all baselines. The calibration ensemble reduces expected calibration error by **79.0%**, while uncertainty-error correlation of **0.782** enables selective prediction achieving **99.87% F1-score at 58.42% coverage**.
+Every number, table and figure in the paper is produced from stored predictions by one manifest-driven pipeline (`python -m ethau.pipeline`). No result is typed in by hand.
 
----
+## Method at a Glance
 
-## Key Contributions
+For an account `v` with two-hop subgraph `𝒢_v = (𝒱_v, ℰ_v, X_v, E_v)` (node set, edge set, node-feature matrix, edge-feature matrix), ETHAU runs `S` stochastic forward passes and averages them:
 
-| Contribution | Description | Key Metric |
-|:-------------|:------------|:-----------|
-| **Dual-Perspective Encoding** | Static GAT encoder + Temporal GRU encoder with bidirectional cross-attention fusion | +6.28–8.50% F1 vs. single-perspective |
-| **Bayesian Uncertainty** | Scale-mixture priors with MC Dropout decomposition into aleatoric/epistemic components | r = 0.782 uncertainty-error correlation |
-| **Adaptive Calibration** | Six-method ensemble (temperature, vector, matrix scaling; beta, histogram, isotonic) | 79.0% ECE reduction |
-| **Selective Prediction** | Uncertainty-guided human-in-the-loop workflow | 99.87% F1 @ 58.42% coverage |
+```text
+p̄_v   = (1/S) Σ_s p_v^(s)
 
----
-
-## Framework Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           ETHAU FRAMEWORK ARCHITECTURE                       │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  ┌─────────────────┐                                                        │
-│  │   Raw Ethereum  │                                                        │
-│  │   Transactions  │                                                        │
-│  └────────┬────────┘                                                        │
-│           │                                                                 │
-│           ▼                                                                 │
-│  ┌─────────────────────────────────────────────────────────────────┐       │
-│  │                    STAGE A: GRAPH CONSTRUCTION                   │       │
-│  │  ┌──────────────────────┐    ┌──────────────────────────────┐   │       │
-│  │  │   Static Graph Gₛ    │    │  Temporal Sequence {G₁...G₁₀} │   │       │
-│  │  │  (Aggregated edges)  │    │   (10 time slices)           │   │       │
-│  │  └──────────────────────┘    └──────────────────────────────┘   │       │
-│  │         Node Features: 64D          Edge Features: 16D          │       │
-│  └─────────────────────────────────────────────────────────────────┘       │
-│           │                                    │                           │
-│           ▼                                    ▼                           │
-│  ┌─────────────────────────────────────────────────────────────────┐       │
-│  │                    STAGE B: DUAL-PERSPECTIVE ENCODING            │       │
-│  │  ┌──────────────────────┐    ┌──────────────────────────────┐   │       │
-│  │  │   STATIC ENCODER     │    │     TEMPORAL ENCODER         │   │       │
-│  │  │  ┌────────────────┐  │    │  ┌────────────────────────┐  │   │       │
-│  │  │  │ 3× GAT Layers  │  │    │  │ Intra: 2× GAT/slice    │  │   │       │
-│  │  │  │ 8 heads, 128D  │  │    │  │ Inter: GRU (128 units) │  │   │       │
-│  │  │  │ + LayerNorm    │  │    │  │ + Temporal Attention   │  │   │       │
-│  │  │  │ + Residual     │  │    │  └────────────────────────┘  │   │       │
-│  │  │  └────────────────┘  │    │                              │   │       │
-│  │  │  ┌────────────────┐  │    │                              │   │       │
-│  │  │  │ Bayesian Layer │  │    │                              │   │       │
-│  │  │  │ (Scale-Mixture │  │    │                              │   │       │
-│  │  │  │  Prior)        │  │    │                              │   │       │
-│  │  │  └────────────────┘  │    │                              │   │       │
-│  │  │     Output: zₛ∈ℝ¹²⁸  │    │      Output: zₜ∈ℝ¹²⁸         │   │       │
-│  │  └──────────────────────┘    └──────────────────────────────┘   │       │
-│  └─────────────────────────────────────────────────────────────────┘       │
-│           │                                    │                           │
-│           └──────────────┬─────────────────────┘                           │
-│                          ▼                                                 │
-│  ┌─────────────────────────────────────────────────────────────────┐       │
-│  │                STAGE C: CROSS-ATTENTION FUSION                   │       │
-│  │         ┌─────────────────────────────────────────┐             │       │
-│  │         │   Bidirectional Cross-Attention         │             │       │
-│  │         │   (8 heads, dₖ=16)                      │             │       │
-│  │         │   + Gated Information Flow              │             │       │
-│  │         │   Output: z_F ∈ ℝ²⁵⁶                    │             │       │
-│  │         └─────────────────────────────────────────┘             │       │
-│  └─────────────────────────────────────────────────────────────────┘       │
-│                          │                                                 │
-│                          ▼                                                 │
-│  ┌─────────────────────────────────────────────────────────────────┐       │
-│  │           STAGE D: CALIBRATED PREDICTION + UNCERTAINTY           │       │
-│  │  ┌──────────────────────────┐  ┌────────────────────────────┐   │       │
-│  │  │  Adaptive Calibration    │  │   MC Dropout (S=30)        │   │       │
-│  │  │  Ensemble (6 methods)    │  │   ┌──────────────────────┐ │   │       │
-│  │  │  ┌────────────────────┐  │  │   │ Epistemic: Model     │ │   │       │
-│  │  │  │ • Temperature      │  │  │   │ uncertainty (var)    │ │   │       │
-│  │  │  │ • Vector Scaling   │  │  │   ├──────────────────────┤ │   │       │
-│  │  │  │ • Matrix Scaling   │  │  │   │ Aleatoric: Data      │ │   │       │
-│  │  │  │ • Beta Calibration │  │  │   │ uncertainty (entropy)│ │   │       │
-│  │  │  │ • Histogram Binning│  │  │   └──────────────────────┘ │   │       │
-│  │  │  │ • Isotonic Regress.│  │  │                            │   │       │
-│  │  │  └────────────────────┘  │  │                            │   │       │
-│  │  └──────────────────────────┘  └────────────────────────────┘   │       │
-│  └─────────────────────────────────────────────────────────────────┘       │
-│                          │                                                 │
-│                          ▼                                                 │
-│  ┌─────────────────────────────────────────────────────────────────┐       │
-│  │                         OUTPUT                                   │       │
-│  │    Calibrated Probabilities + Uncertainty Estimates + Class     │       │
-│  │    [Exchange | ICO-Wallet | Mining | Phish-Hack | DeFi | Bridge]│       │
-│  └─────────────────────────────────────────────────────────────────┘       │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
+U_t(v) = H(p̄_v)                          total uncertainty
+U_a(v) = (1/S) Σ_s H(p_v^(s))            aleatoric (expected entropy)
+U_e(v) = U_t(v) − U_a(v) ≥ 0             epistemic (mutual information)
 ```
 
----
+The probabilities are calibrated on the `calib` role. Labels are Bayes decisions under a cost matrix `C`:
+
+```text
+k̂_v = argmin_k Σ_y p̃_{v,y} C_{yk}
+```
+
+The triage rule accepts the label when the score `s(v) ≤ θ` and defers the account otherwise. The threshold `θ̂` is selected on the `thresh` role by Learn-then-Test (fixed-sequence testing with exact binomial p-values), so that
+
+```text
+P( R(θ̂) ≤ α ) ≥ 1 − δ,    where R(θ) = P( k̂_v ≠ y_v | s(v) ≤ θ ).
+```
+
+The guarantee holds in finite samples when future accounts are exchangeable with the threshold accounts.
+
+**Reference configuration** (`configs/ethau_static.yaml`): GATv2 encoder with 2 layers, 64 hidden units, 4 heads and a target + mean read-out, using edge features. Randomness: hidden dropout `p_H = 0.2`, DropEdge `p_E = 0.1`, attention dropout `p_A = 0.1`, and a Bayesian head with scale-mixture prior (`π = 0.5, σ₁ = 1, σ₂ = 0.1`). Inference uses `S = 30` passes.
+
+## Main Results
+
+Leakage-controlled (grouped) splits, four-class task, mean ± s.d. over 5 repetitions × 3 seeds. The full tables are in the paper and in `results/report/`.
+
+**Accuracy and the value of the graph** (paper Table III, selected rows)
+
+| Model | Neighbourhood | Macro-F1 | ECE (uncalibrated) |
+|---|---|---|---|
+| Gradient boosting, own + first-hop aggregates | hand-built | 0.813 ± 0.010 | 0.021 |
+| Deep ensemble (ETHAU encoder, 5 members) | learned | 0.808 ± 0.009 | 0.034 |
+| GAT | learned | 0.802 ± 0.014 | 0.036 |
+| **ETHAU** | learned | **0.781 ± 0.016** | 0.078 |
+| Gradient boosting, own features | none | 0.752 ± 0.012 | 0.020 |
+| MLP, own features (MC dropout) | none | 0.724 ± 0.015 | 0.121 |
+
+Random splits inflate the macro-F1 of ETHAU by 4.6 points and that of the own-feature MLP by 0.4 points (paper Fig. 3). On this benchmark, 20.9% of random-split test accounts appear inside the subgraphs used for fitting.
+
+**Uncertainty, calibration and triage (ETHAU)**
+
+| Quantity | Value | Paper |
+|---|---|---|
+| Error-detection AUROC of `U_e` (all four sources, S = 30) | 0.848 | Table IV |
+| Mean `U_e` from the Bayesian head alone vs. all sources | 0.0005 vs. 0.0532 | Table IV |
+| Withheld-class AUROC of `U_e` (exchange / ICO wallet / mining) | 0.829 / 0.816 / 0.681 | Table VI |
+| Test ECE: uncalibrated → temperature scaling | 0.078 → 0.019 | Table VII |
+| Certified coverage at α = 0.1, symmetric costs | 88.1% on 5/5 folds, error 0.052 | Table VIII |
+| Test folds whose realised error exceeded α (all settings) | 0 of 450 | Section VI-E |
+| Latency per account, S = 1 / S = 30 (median, 1 CPU thread) | 3.8 ms / 64.7 ms | Table IX |
+
+## Repository Structure
+
+```text
+.
+├── configs/
+│   ├── experiments.yaml               # full manifest: every experiment of the paper
+│   ├── experiments_integration.yaml   # end-to-end check, about 30 min on a laptop CPU
+│   ├── experiments_smoke.yaml         # minutes-long pipeline check
+│   ├── ethau_static.yaml              # reference ETHAU configuration
+│   ├── ablation/                      # no Bayesian head, no edge features, target read-out
+│   ├── baselines/                     # MLP, GCN, GraphSAGE, GAT, GAT+MC dropout, ensemble member, GBDT
+│   └── tuning/                        # shared hyper-parameter search spaces
+├── docs/
+│   ├── DATASHEET.md                   # benchmark construction, overlap audit, known biases
+│   └── LITERATURE_NOTES.md
+├── scripts/
+│   ├── build_public_benchmark.py      # builds the dataset and splits from a DBG4ETH checkout
+│   ├── check_paper.py                 # pre-submission checks of the built manuscript
+│   ├── draw_architecture.py           # Fig. 2
+│   ├── draw_positioning.py            # Fig. 1
+│   └── make_diff.py                   # highlighted revision of the manuscript
+├── src/ethau/
+│   ├── data/                          # benchmark loader, subgraphs, leakage audit, splits
+│   ├── models/                        # stochastic encoder, layers, MC inference
+│   ├── baselines/                     # gradient-boosting baselines
+│   ├── uncertainty/                   # entropy decomposition
+│   ├── calibration/                   # ten calibrators and the calibration study
+│   ├── selective/                     # cost model, Learn-then-Test, triage rules
+│   ├── metrics/                       # classification, calibration, selective, OOD, statistics
+│   ├── pipeline.py                    # manifest → tasks → results
+│   ├── train.py / evaluate.py         # training and pooled test metrics
+│   ├── reinfer.py                     # re-inference with chosen randomness sources
+│   ├── interventions.py               # training-time and test-time interventions
+│   ├── ensemble.py                    # deep ensembles from stored members
+│   ├── efficiency.py                  # latency and throughput
+│   └── report.py                      # every table, figure and number of the paper
+└── tests/                             # unit and end-to-end tests
+```
 
 ## Installation
 
-### Prerequisites
-
-- Python 3.8 or higher
-- CUDA 11.7+ (for GPU acceleration)
-- 16GB+ RAM recommended
-- 4× NVIDIA RTX 3090 GPUs (for distributed training as reported in paper)
-
-### Environment Setup
+Python 3.10 or later is required. Install PyTorch and PyTorch Geometric for your platform first (see their installation guides for CUDA builds), then the remaining packages:
 
 ```bash
-# Clone the repository
-git clone https://github.com/[your-username]/ETHAU.git
-cd ETHAU
+python -m venv .venv && source .venv/bin/activate
 
-# Create and activate conda environment
-conda create -n ethau python=3.10 -y
-conda activate ethau
+pip install torch torch_geometric
+pip install numpy scipy scikit-learn matplotlib pyyaml pytest
 
-# Install PyTorch with CUDA support
-pip install torch==2.0.1+cu117 torchvision==0.15.2+cu117 --extra-index-url https://download.pytorch.org/whl/cu117
-
-# Install PyTorch Geometric
-pip install torch-geometric==2.3.1
-pip install pyg-lib torch-scatter torch-sparse torch-cluster torch-spline-conv -f https://data.pyg.org/whl/torch-2.0.1+cu117.html
-
-# Install additional dependencies
-pip install -r requirements.txt
+# the package is used from source
+export PYTHONPATH="$PWD/src:$PYTHONPATH"
 ```
 
-### Requirements
+The pipeline passes `src/` to every task it starts, so `PYTHONPATH` only needs to be set for the commands you type yourself.
 
-Create a `requirements.txt` file with the following dependencies:
-
-```
-numpy>=1.24.0
-pandas>=2.0.0
-scipy>=1.10.0
-scikit-learn>=1.2.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-tqdm>=4.65.0
-pyyaml>=6.0
-```
-
-### Verification
+Check the installation:
 
 ```bash
-# Verify installation
-python -c "import torch; print(f'PyTorch: {torch.__version__}')"
-python -c "import torch_geometric; print(f'PyG: {torch_geometric.__version__}')"
-python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
+pytest -q tests
 ```
 
----
+## Data
 
-## Dataset
-
-### Overview
-
-The ETHAU dataset comprises **2,643 labeled Ethereum accounts** with **12.5 million transactions** spanning January 2019 to December 2021, sourced from XBlock blockchain analytics platform with labels from Etherscan Label Cloud and XBlock LabelCloud.
-
-### Account Categories
-
-| Category | Count | Ratio | Transactions | Avg. Tx/Account |
-|:---------|------:|------:|-------------:|----------------:|
-| Exchange | 847 | 32.0% | 4.01M | 4,734 |
-| ICO-Wallet | 523 | 19.8% | 2.47M | 4,722 |
-| Mining | 412 | 15.6% | 1.95M | 4,733 |
-| Phish-Hack | 287 | 10.9% | 1.36M | 4,739 |
-| DeFi | 356 | 13.5% | 1.68M | 4,719 |
-| Bridge | 218 | 8.2% | 1.03M | 4,725 |
-| **Total** | **2,643** | **100%** | **12.5M** | **4,729** |
-
-### Data Structure
-
-```
-data/
-├── raw/
-│   ├── transactions.csv          # Raw transaction records
-│   └── accounts.csv              # Account metadata
-├── processed/
-│   ├── static_graphs/            # Preprocessed static graphs
-│   │   └── {account_id}.pt       # PyG Data objects
-│   ├── temporal_graphs/          # Preprocessed temporal sequences
-│   │   └── {account_id}/
-│   │       └── slice_{t}.pt      # Time slice t ∈ {0,...,9}
-│   └── features/
-│       ├── node_features.npy     # 64D node features
-│       └── edge_features.npy     # 16D edge features
-├── labels/
-│   └── account_labels.csv        # Ground truth labels
-└── splits/
-    ├── train.txt                 # Training set (70%)
-    ├── val.txt                   # Validation set (15%)
-    └── test.txt                  # Test set (15%)
-```
-
-### Data Preparation
+ETHAU is evaluated on the public four-class benchmark released with DBG4ETH (Miao et al., ICDE 2025). The data are **not redistributed** here; the builder reads them from the original repository and records the SHA-256 of every source file.
 
 ```bash
-# Download raw data (requires authentication)
-python scripts/download_data.py --source xblock --output data/raw/
-
-# Preprocess and construct graphs
-python data_processor.py \
-    --raw_path data/raw/ \
-    --output_path data/processed/ \
-    --num_time_steps 10 \
-    --max_neighbors 2000 \
-    --hop 2
-
-# Generate train/val/test splits
-python scripts/generate_splits.py \
-    --labels data/labels/account_labels.csv \
-    --output data/splits/ \
-    --train_ratio 0.70 \
-    --val_ratio 0.15 \
-    --test_ratio 0.15 \
-    --seed 42
+mkdir -p external
+git clone https://github.com/msy0513/DBG4ETH-main external/DBG4ETH-main
+git -C external/DBG4ETH-main checkout 3d129eb86cc698017e6417ca940cd09a551a3968   # verified commit
 ```
 
-### Feature Specification
+| Class | Accounts | Mean nodes | Mean edges |
+|---|---:|---:|---:|
+| exchange | 231 | 114.4 | 134.8 |
+| ico-wallet | 155 | 93.8 | 103.8 |
+| mining | 56 | 122.5 | 148.5 |
+| phish-hack | 1,991 | 70.5 | 75.0 |
+| **total** | **2,433** | | |
 
-**Node Features (64 dimensions):**
-
-| Feature Group | Dimensions | Components |
-|:--------------|:----------:|:-----------|
-| Transaction Volume | 4 | Sent/received counts, total, ratio |
-| Sent Value Statistics | 8 | Sum, mean, std, median, min, max, Q1, Q3 |
-| Received Value Statistics | 8 | Sum, mean, std, median, min, max, Q1, Q3 |
-| Gas Patterns | 8 | Price/usage statistics, cost, efficiency |
-| Temporal Patterns | 12 | Activity span, interval stats, peak hour, variance |
-| Contract Interactions | 8 | Creations, calls, ratio, input length stats |
-| Network Position | 8 | Counterparty counts, diversity metrics |
-| Behavioral Indicators | 8 | Nonce patterns, volatility, flow indicators |
-
-**Edge Features (16 dimensions):**
-
-| Feature Group | Dimensions | Components |
-|:--------------|:----------:|:-----------|
-| Value Metrics | 4 | Amount, log-amount, normalized value, value ratio |
-| Temporal Encoding | 4 | Sinusoidal time encoding (learnable frequencies) |
-| Gas Patterns | 4 | Gas price, gas used, gas limit, efficiency |
-| Transaction Metadata | 4 | Contract call flag, input length, nonce delta, index |
-
----
-
-## Usage
-
-### Training
-
-**Single GPU Training:**
+Each account is the target node of a two-hop subgraph with 15 node features (transaction counts, values, fees, inter-transaction intervals, contract calls) and 2 edge features (total value, transaction count). The `data` step of the pipeline builds the dataset and both split protocols; to build them on their own:
 
 ```bash
-python ethau.py \
-    --config configs/default.yaml \
-    --mode train \
-    --gpu_ids 0 \
-    --experiment_name ethau_single_gpu
+python scripts/build_public_benchmark.py \
+    --dbg4eth-root external/DBG4ETH-main --out-dir results/data \
+    --seed 0 --n-folds 5 --n-repeats 5
 ```
 
-**Multi-GPU Distributed Training (Recommended):**
+This writes `dataset.npz`, `splits_grouped.json`, `splits_random.json` and `report.json` (class counts and leakage audit). Construction details, the overlap audit and known biases are documented in [`docs/DATASHEET.md`](docs/DATASHEET.md).
+
+## Reproducing the Paper
+
+All experiments are listed in a single manifest. Tasks whose outputs already exist are skipped, so an interrupted run resumes where it stopped.
 
 ```bash
-# 4-GPU distributed training as used in paper
-torchrun --nproc_per_node=4 ethau.py \
-    --config configs/default.yaml \
-    --mode train \
-    --distributed \
-    --experiment_name ethau_distributed
+# 1. a few minutes: checks every step on the real data (not for reporting)
+python -m ethau.pipeline --manifest configs/experiments_smoke.yaml --jobs 2
+
+# 2. about 30 minutes on a laptop CPU: every experiment at reduced size (not for reporting)
+python -m ethau.pipeline --manifest configs/experiments_integration.yaml --jobs 2
+
+# 3. the full study reported in the paper
+python -m ethau.pipeline --manifest configs/experiments.yaml --jobs 4
 ```
 
-**Training with Custom Configuration:**
+Useful options:
 
 ```bash
-python ethau.py \
-    --config configs/default.yaml \
-    --mode train \
-    --epochs 200 \
-    --batch_size 64 \
-    --lr 1e-3 \
-    --seed 42 \
-    --experiment_name custom_experiment
+python -m ethau.pipeline --manifest configs/experiments.yaml --dry-run                # list the tasks
+python -m ethau.pipeline --manifest configs/experiments.yaml --steps evaluate report  # selected steps
+python -m ethau.pipeline --manifest configs/experiments.yaml --root my_results        # other output root
+python -m ethau.pipeline --manifest configs/experiments.yaml --force                  # rerun everything
 ```
 
-### Evaluation
+### Pipeline steps and paper outputs
 
-**Evaluate Trained Model:**
+| Step | What it does | Paper |
+|---|---|---|
+| `data` | Builds the benchmark, the leakage audit and the grouped and random splits | Table II, Section V-A |
+| `configs`, `tune` | Equal twelve-trial search per model, on the validation accounts of repetition 0 | Section V-C |
+| `train` | Every model × protocol × seed on all splits | |
+| `ensemble` | Deep ensembles from stored members | |
+| `evaluate` | Pooled test metrics with Holm-adjusted Wilcoxon tests against ETHAU | Table III, Fig. 3 |
+| `mc_ablation` | Re-inference of fixed weights with each source of randomness | Table IV |
+| `interventions` | Label noise, training size, withheld class, feature noise, edge removal, neighbour shuffle | Tables V–VI, Fig. 4 |
+| `calibration` | Ten calibrators fitted on `calib`, evaluated on `test`, with reduced calibration data | Table VII |
+| `risk` | Learn-then-Test, Chow's rule and cost-optimal thresholds under three cost matrices | Table VIII |
+| `latency` | Per-account latency and batch throughput for 1, 5, 10 and 30 passes | Table IX |
+| `report` | All tables, figures and cited numbers | all |
+
+Run the `latency` step on an otherwise idle machine; its tasks run one at a time.
+
+### Outputs
+
+```text
+results/
+├── data/                 dataset.npz, splits_{grouped,random}.json, report.json
+├── configs/              effective configuration of every model (after tuning)
+├── runs/<model>/<protocol>/kfold_r<r>_f<f>/seed<s>/   trained weights, predictions, run.json
+├── metrics/              pooled test metrics per model, protocol, repetition and member
+├── calibration/  risk/  interventions/  latency/
+├── logs/<step>/<task>.log
+└── report/
+    ├── summary.md        all tables, with links to the figures
+    ├── numbers.tex       every number cited in the paper, as \res{<key>}
+    ├── tables/           main_grouped, main_random, mc_ablation, calibration, risk,
+    │                     interventions, loco, latency, dataset  (.md and .tex)
+    └── figures/          leakage, interventions, reliability_risk_coverage, latency  (.pdf and .png)
+```
+
+### Running components individually
 
 ```bash
-python ethau.py \
-    --config configs/default.yaml \
-    --mode eval \
-    --checkpoint output/checkpoints/ethau_best.pth \
-    --experiment_name evaluation
+# train one model on chosen splits
+python -m ethau.train --dataset results/data/dataset.npz --splits results/data/splits_grouped.json \
+    --split kfold_r0_f0 --config configs/ethau_static.yaml --seed 0 --out results/runs/ethau_static/grouped
+
+# test metrics from stored predictions
+python -m ethau.evaluate --predictions <predictions files> --out metrics.json
+
+# a test-time intervention on trained runs
+python -m ethau.interventions perturb --kind edge_drop --levels 0 0.25 0.5 0.75 \
+    --runs results/runs/ethau_static/grouped --splits-glob 'kfold_r0_*' \
+    --dataset results/data/dataset.npz --splits results/data/splits_grouped.json --out results/interventions/runs
+
+# latency and throughput of a trained run
+python -m ethau.efficiency --run-dir results/runs/ethau_static/grouped/kfold_r0_f0/seed0 \
+    --dataset results/data/dataset.npz --splits results/data/splits_grouped.json --out latency.json
+
+# tables and figures from whatever results exist
+python -m ethau.report --manifest-root results --reference ethau_static
 ```
 
-**Comprehensive Evaluation with Uncertainty Analysis:**
+Each module documents its full set of options with `--help`.
 
-```bash
-python trainer.py \
-    --checkpoint output/checkpoints/ethau_best.pth \
-    --test_data data/processed/ \
-    --mc_samples 30 \
-    --compute_calibration \
-    --compute_selective \
-    --output_dir output/evaluation/
+## Evaluation Protocol
+
+The protocol makes sure that no account informs more than one decision and that test accounts inform none.
+
+| Role | Used for |
+|---|---|
+| `train` | model weights and feature standardisation |
+| `val` | early stopping and hyper-parameter selection |
+| `calib` | calibrators, including ensemble weights (out-of-fold) |
+| `thresh` | the referral threshold (Learn-then-Test) |
+| `test` | reporting only |
+
+- **Cross-fitting.** Five-fold stratified cross-fitting, repeated five times. The four non-test folds are divided 5:1:1:1 into `train`, `val`, `calib` and `thresh`, so every account is tested once per repetition. Neural models use three seeds per repetition.
+- **Grouped splits (primary).** 489 of the 2,433 labelled accounts appear inside another labelled account's subgraph. Accounts linked in this way form 1,986 groups that never cross roles, which reduces test exposure from 20.9% (random splits) to 0.0%. Random splits are reported only for comparison with prior work.
+- **Threshold selection.** The candidate grid (quantiles of `calib` scores at coverage 0.05, 0.10, …, 1) and the start of the fixed-sequence test are set on `calib`. Learn-then-Test runs on `thresh`, and the selected threshold is applied once to `test`.
+- **Equal tuning budget.** Every model receives twelve trials from a shared search space, and the reference configuration is always one of them.
+- **Integrity.** Every split and test set carries a SHA-256 fingerprint, and every stored prediction is checked against its split before use. Seeds are derived by hashing the base seed with the purpose of each random draw, and deterministic algorithms are enforced.
+
+## Scope and Responsible Use
+
+- **Scope.** Results concern the four classes, the labelling sources and the sampling period of the public benchmark, in its static view. The static files carry no per-transaction timestamps, so a temporal view is left to future work on releasable data.
+- **Guarantee.** Learn-then-Test assumes that future accounts are exchangeable with the threshold accounts. Under drift or adversarial adaptation, re-certify the threshold on recent, analyst-verified accounts and monitor the realised error rate of accepted labels.
+- **Use.** A behavioural label is evidence for an analyst to verify, never a conclusion about a person. Log each automatic decision with the model version, the configuration hash, and the calibration and threshold data behind it.
+
+## Citation
+
+If you use this code or the evaluation protocol, please cite the paper (bibliographic details will be updated on publication) and the benchmark it builds on:
+
+```bibtex
+@article{victor2026ethau,
+  author  = {Kombou Victor and Qi Xia and Jianbin Gao and Hu Xia and Stephane Richard Befoum
+             and Eyezo'o Benjamin Fabien and Anto Leoba Jonathan and Kuiche Sop Brinda Leaticia},
+  title   = {{ETHAU}: Uncertainty-Aware Graph Neural Networks with Risk-Controlled Triage
+             for {E}thereum Account De-Anonymization},
+  journal = {IEEE Transactions on Information Forensics and Security},
+  note    = {Manuscript T-IFS-24848-2025, under review},
+  year    = {2026}
+}
+
+@inproceedings{miao2025dbg4eth,
+  author    = {S. Miao and others},
+  title     = {Know Your Account: Double Graph Inference-Based Account De-Anonymization on {E}thereum},
+  booktitle = {Proc. IEEE 41st Int. Conf. Data Eng. (ICDE)},
+  pages     = {1305--1318},
+  year      = {2025},
+  doi       = {10.1109/ICDE65448.2025.00102}
+}
 ```
 
-### Inference
+## Acknowledgments
 
-**Single Account Inference:**
-
-```bash
-python scripts/inference.py \
-    --checkpoint output/checkpoints/ethau_best.pth \
-    --account 0x742d35Cc6634C0532925a3b844Bc9e7595f2bD08 \
-    --return_uncertainty
-```
-
-**Batch Inference:**
-
-```bash
-python scripts/inference.py \
-    --checkpoint output/checkpoints/ethau_best.pth \
-    --accounts_file data/inference/accounts.txt \
-    --output_file output/predictions.csv \
-    --batch_size 32 \
-    --mc_samples 30
-```
-
-**Selective Prediction Mode:**
-
-```bash
-python scripts/selective_predict.py \
-    --checkpoint output/checkpoints/ethau_best.pth \
-    --accounts_file data/inference/accounts.txt \
-    --threshold 0.025 \
-    --output_confident output/confident_predictions.csv \
-    --output_uncertain output/flagged_for_review.csv
-```
-
----
-
-## Project Structure
-
-```
-ETHAU/
-├── README.md                     # This file
-├── LICENSE                       # MIT License
-├── requirements.txt              # Python dependencies
-├── setup.py                      # Package installation
-│
-├── ethau.py                      # Main entry point
-├── config.py                     # Configuration management
-├── models.py                     # Neural network architectures
-├── data_processor.py             # Data loading and preprocessing
-├── trainer.py                    # Training and evaluation logic
-├── theory.py                     # Theoretical foundations and metrics
-├── utils.py                      # Utility functions
-│
-├── configs/
-│   ├── default.yaml              # Default configuration
-│   ├── ablation_static.yaml      # Static-only ablation
-│   ├── ablation_temporal.yaml    # Temporal-only ablation
-│   └── distributed.yaml          # Multi-GPU configuration
-│
-├── scripts/
-│   ├── download_data.py          # Data download utility
-│   ├── generate_splits.py        # Train/val/test split generation
-│   ├── inference.py              # Inference script
-│   ├── selective_predict.py      # Selective prediction script
-│   ├── visualize_results.py      # Result visualization
-│   └── generate_latex_tables.py  # LaTeX table generation
-│
-├── data/
-│   ├── raw/                      # Raw transaction data
-│   ├── processed/                # Preprocessed graphs
-│   ├── labels/                   # Account labels
-│   └── splits/                   # Data splits
-│
-├── output/
-│   ├── checkpoints/              # Model checkpoints
-│   ├── logs/                     # Training logs
-│   ├── figures/                  # Generated figures
-│   └── results/                  # Evaluation results
-│
-├── notebooks/
-│   ├── data_exploration.ipynb    # Dataset exploration
-│   ├── model_analysis.ipynb      # Model interpretation
-│   └── uncertainty_viz.ipynb     # Uncertainty visualization
-│
-└── tests/
-    ├── test_models.py            # Model unit tests
-    ├── test_data.py              # Data processing tests
-    └── test_config.py            # Configuration tests
-```
-
----
-
-## Experimental Results
-
-### Overall Performance Comparison
-
-| Method | Venue | Accuracy | Precision | Recall | F1 | AUC |
-|:-------|:------|:--------:|:---------:|:------:|:--:|:---:|
-| Trans2Vec | WWW '19 | 81.24 | 80.87 | 79.42 | 79.84 | 88.45 |
-| GCN | ICLR '17 | 83.67 | 83.21 | 82.14 | 82.45 | 90.23 |
-| GraphSAGE | NeurIPS '17 | 84.52 | 84.18 | 83.47 | 83.71 | 91.12 |
-| GAT | ICLR '18 | 85.89 | 85.34 | 84.68 | 84.92 | 92.34 |
-| EvolveGCN | AAAI '20 | 86.54 | 86.12 | 85.38 | 85.67 | 93.18 |
-| TGAT | ICLR '20 | 87.21 | 86.89 | 85.94 | 86.34 | 93.87 |
-| 2DynEthNet | TIFS '24 | 89.12 | 88.78 | 87.84 | 88.23 | 95.24 |
-| DBG4ETH | ICDE '25 | 90.28 | 89.94 | 89.02 | 89.41 | 95.89 |
-| TLMG4Eth | Inf. Fus. '25 | 91.47 | 91.12 | 90.28 | 90.64 | 96.34 |
-| SAMamba | TIFS '25 | 92.68 | 92.34 | 91.52 | 91.87 | 97.12 |
-| **ETHAU (Ours)** | -- | **96.48** | **95.89** | **95.58** | **95.73** | **99.12** |
-
-*95% CI for ETHAU F1: [95.12%, 96.34%]*
-
-### Per-Class Performance
-
-| Category | Precision | Recall | F1 | AUC |
-|:---------|:---------:|:------:|:--:|:---:|
-| Exchange | 98.12 | 97.56 | 97.84 | 99.67 |
-| ICO-Wallet | 96.89 | 96.15 | 96.52 | 99.34 |
-| Mining | 95.67 | 94.71 | 95.18 | 98.89 |
-| Phish-Hack | 94.23 | 92.74 | 93.47 | 98.12 |
-| DeFi | 95.48 | 94.95 | 95.21 | 98.94 |
-| Bridge | 96.47 | 95.86 | 96.16 | 99.21 |
-| **Macro Average** | **95.89** | **95.58** | **95.73** | **99.12** |
-
-### Uncertainty Quantification
-
-| Metric | Value |
-|:-------|------:|
-| Uncertainty-Error Correlation | 0.782 |
-| Error Detection AUROC | 0.891 |
-| Uncertainty Ratio (Incorrect/Correct) | 7.89× |
-| Mean Epistemic (Correct) | 0.0234 ± 0.0089 |
-| Mean Epistemic (Incorrect) | 0.1847 ± 0.0423 |
-
-### Calibration Results
-
-| Configuration | ECE | Reduction |
-|:--------------|:---:|:---------:|
-| Uncalibrated | 0.0892 | -- |
-| Temperature Scaling | 0.0423 | 52.6% |
-| **Adaptive Ensemble** | **0.0187** | **79.0%** |
-
-### Selective Prediction
-
-| Threshold | Coverage | F1-Score | Accuracy |
-|:---------:|:--------:|:--------:|:--------:|
-| 0.01 | 42.34% | 99.95% | 99.91% |
-| 0.025 | 58.42% | 99.87% | 99.78% |
-| 0.05 | 71.23% | 99.12% | 98.89% |
-| 0.10 | 84.67% | 97.89% | 97.45% |
-| 0.20 | 93.45% | 96.34% | 95.89% |
-
-### Computational Efficiency
-
-| Metric | Value |
-|:-------|------:|
-| Total Parameters | 2.48M |
-| Model Size | 9.46 MB |
-| Training Time (4× RTX 3090) | 5.47 hours |
-| Inference Throughput | 1,247 tx/sec |
-| Deterministic Inference Latency | 1.23 ms/account |
-| MC Dropout Inference Latency (S=30) | 8.67 ms/account |
-
----
-
-## Configuration
-
-### Default Configuration (`configs/default.yaml`)
-
-```yaml
-# ETHAU Configuration File
-# Aligned with IEEE TIFS paper specifications
-
-# Data Configuration
-data:
-  data_root: "./data"
-  dataset_name: "xblock_ethereum"
-  num_classes: 6
-  num_time_steps: 10
-  hop: 2
-  max_neighbors: 2000
-  train_ratio: 0.70
-  val_ratio: 0.15
-  test_ratio: 0.15
-
-# Static Encoder Configuration
-static_encoder:
-  hidden_dim: 128
-  num_layers: 3
-  num_heads: 8
-  input_dim: 64
-  edge_dim: 16
-  output_dim: 128
-  dropout: 0.3
-  use_bayesian: true
-  prior_pi: 0.5
-  prior_sigma1: 1.0
-  prior_sigma2: 0.1
-
-# Dynamic Encoder Configuration
-dynamic_encoder:
-  intra_hidden_dim: 128
-  intra_num_layers: 2
-  gru_hidden_dim: 128
-  gru_num_layers: 1
-  output_dim: 128
-  dropout: 0.3
-
-# Fusion Configuration
-fusion:
-  fusion_type: "cross_attention"
-  num_heads: 8
-  hidden_dim: 128
-  attention_dropout: 0.1
-  bidirectional: true
-  use_gating: true
-
-# Calibration Configuration
-calibration:
-  methods:
-    - "temperature_scaling"
-    - "vector_scaling"
-    - "matrix_scaling"
-    - "beta_calibration"
-    - "histogram_binning"
-    - "isotonic_regression"
-  ensemble_strategy: "adaptive"
-  num_bins: 15
-
-# Uncertainty Configuration
-uncertainty:
-  mc_samples: 30
-  mc_dropout_rate: 0.1
-  compute_epistemic: true
-  compute_aleatoric: true
-
-# Training Configuration
-training:
-  epochs: 200
-  batch_size: 64
-  learning_rate: 0.001
-  weight_decay: 0.0005
-  lambda_kl: 0.1
-  lambda_contrast: 0.1
-  early_stopping_patience: 30
-  gradient_clip: 1.0
-
-# Contrastive Learning Configuration
-contrastive:
-  enabled: true
-  temperature: 0.07
-  aug_ratio: 0.2
-
-# System Configuration
-system:
-  seed: 42
-  num_workers: 4
-  gpu_ids: [0, 1, 2, 3]
-  distributed: true
-  mixed_precision: true
-```
-
----
-
-## Reproducibility
-
-### Random Seeds
-
-All experiments use seed `42` for reproducibility. Seeds are set for:
-- Python's `random` module
-- NumPy
-- PyTorch (CPU and CUDA)
-- CUDA cuDNN (deterministic mode)
-
-### Hardware Configuration
-
-Results reported in the paper were obtained using:
-- 4× NVIDIA RTX 3090 (24GB VRAM each)
-- Intel Xeon Gold 6248R CPU
-- 256GB RAM
-- Ubuntu 20.04 LTS
-- CUDA 11.7, cuDNN 8.5
-
-### Reproducing Paper Results
-
-```bash
-# Ensure deterministic behavior
-export CUBLAS_WORKSPACE_CONFIG=:4096:8
-
-# Run training with paper configuration
-torchrun --nproc_per_node=4 ethau.py \
-    --config configs/default.yaml \
-    --mode train \
-    --distributed \
-    --seed 42 \
-    --experiment_name reproduce_paper
-
-# Evaluate on test set
-python ethau.py \
-    --config configs/default.yaml \
-    --mode eval \
-    --checkpoint output/checkpoints/reproduce_paper_best.pth
-```
-
-### Expected Results
-
-With the default configuration and seed 42, you should obtain:
-
-| Metric | Expected | Tolerance |
-|:-------|:--------:|:---------:|
-| Accuracy | 96.48% | ±0.3% |
-| F1 (Macro) | 95.73% | ±0.3% |
-| AUC | 99.12% | ±0.2% |
-| ECE | 0.0187 | ±0.002 |
-
-
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-```
-MIT License
-
-Copyright (c) 2025 ETHAU Authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
+This work was supported by the National Natural Science Foundation of China (No. U22B2029) and the Open Research Fund of the State Key Laboratory of Blockchain and Data Security, Zhejiang University. We thank the authors of DBG4ETH for releasing their benchmark.
 
 ## Contact
 
-For questions, issues, or collaboration inquiries:
-
-**Corresponding Author:**
-- **Jianbin Gao** - gaojb@uestc.edu.cn
-
-**Primary Contact:**
-- **Kombou Victor** - kombouvictor5@gmail.com
-
-**Affiliation:**
-- School of Computer Science and Engineering (School of Cyber Security)
-- University of Electronic Science and Technology of China (UESTC)
-- Chengdu, 611731, China
-
----
-
-<p align="center">
-  <i>ETHAU: Enabling trustworthy blockchain forensics through uncertainty-aware intelligence.</i>
-</p>
+For questions about the paper or the code, please open an issue or contact the corresponding author, Prof. Jianbin Gao (gaojb@uestc.edu.cn), University of Electronic Science and Technology of China.
